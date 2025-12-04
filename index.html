@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RRB Section-Locked Exam Simulator</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom styles for animations, specific NTA look, and anti-cheating */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fc;
+            /* Disable text selection and copying */
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+            cursor: default; /* Remove pointer for non-interactive content */
+        }
+        /* Allow cursor pointer for clickable elements */
+        button, a, select {
+            cursor: pointer;
+        }
+
+        .stage-transition {
+            transition: opacity 0.5s ease-in-out;
+        }
+        .option-button {
+            transition: all 0.2s;
+        }
+        .option-button:hover {
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            transform: translateY(-1px);
+        }
+        .option-selected {
+            border-color: #4f46e5;
+            background-color: #eef2ff;
+        }
+        .correct-answer-bg {
+            background-color: #dcfce7; /* green-100 */
+            border-color: #4ade80; /* green-400 */
+            animation: pulse-green 0.5s 2;
+        }
+        .wrong-answer-bg {
+            background-color: #fee2e2; /* red-100 */
+            border-color: #f87171; /* red-400 */
+        }
+        @keyframes pulse-green {
+            0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); }
+            70% { box-shadow: 0 0 0 5px rgba(74, 222, 128, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
+        }
+        /* Adjusted container for better mobile/app feel */
+        .max-w-7xl {
+            max-width: 100%;
+        }
+        .lg\:w-3\/4, .lg\:w-1\/4 {
+            width: 100%;
+        }
+        @media (min-width: 1024px) {
+            .max-w-7xl {
+                max-width: 1280px;
+            }
+            .lg\:w-3\/4 {
+                width: 75%;
+            }
+            .lg\:w-1\/4 {
+                width: 25%;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <div id="app-container" class="min-h-screen flex flex-col">
+        <!-- Content will be rendered here by JavaScript -->
+    </div>
+
+    <script>
+        // --- SCALED DATA SIMULATION & CONFIGURATION ---
+        const QUESTIONS_POOL_SIZE = 2000;
+        const EXAM_QUESTIONS = 20; // Per subject
+        const TOTAL_EXAM_QUESTIONS = 3 * EXAM_QUESTIONS;
+        const TIME_PER_SECTION_SEC = 600; // 10 minutes per section
+        const EXAM_DURATION_SEC = 3 * TIME_PER_SECTION_SEC; // 30 minutes total
+
+        const SUBJECTS = ["Maths", "Aptitude", "General"];
+
+        const DEGREE_OPTIONS = [
+            "B.E. / B.Tech (Engineering)",
+            "M.B.A. / P.G.D.M. (Management)",
+            "B.Sc. / M.Sc. (Science)",
+            "B.A. / M.A. (Arts & Humanities)",
+            "B.Com. / M.Com. (Commerce)",
+            "M.E. / M.Tech. (Post-graduate Engineering)",
+            "L.L.B. / L.L.M. (Law)",
+            "M.B.B.S. / M.D. (Medical)",
+            "Ph.D. / Doctorate",
+            "Other"
+        ];
+        
+        // Base questions for generating simulated data (same as before)
+        const BASE_QUESTIONS = {
+            Maths: [
+                { type: "Simplification", question: "Calculate: [X] + [Y] - [Z] = ?", explanation: "Uses BODMAS principle." },
+                { type: "Percentage", question: "What is [X]% of [Y]? = ?", explanation: "Calculated as (X/100) * Y." },
+                { type: "Algebra", question: "If x = [X], find 2x + 5 = ?", explanation: "Substitute the value of x." },
+                { type: "Geometry", question: "Area of a circle with radius [X] is: ?", explanation: "Area = πr²." },
+                { type: "Ratio", question: "Ratio of [X] and [Y] is: ?", explanation: "Divide by the GCD." },
+            ],
+            Aptitude: [
+                { type: "Series", question: "Next in series: [X], [Y], [Z], [W], __ ?", explanation: "Identified the common difference/multiplier." },
+                { type: "Coding", question: "If 'CODE' is [X], then 'TEST' is: ?", explanation: "Based on alphabetical position/reverse order." },
+                { type: "Direction", question: "Walk [X] km N, then [Y] km E. Displacement is: ?", explanation: "Uses Pythagorean theorem." },
+                { type: "Analogy", question: "King : Queen :: [X] : __ ?", explanation: "Identified the gender/opposite relationship." },
+                { type: "Odd One Out", question: "Odd one out: [X], [Y], [Z], [W]?", explanation: "Based on category/function." },
+            ],
+            General: [
+                { type: "History", question: "Who was the leader of the [X] movement?", explanation: "Fact-based knowledge from history." },
+                { type: "Geography", question: "Which capital city is located at [X]?", explanation: "General geographical fact." },
+                { type: "Science", question: "The chemical formula for [X] is: ?", explanation: "Basic chemistry/physics knowledge." },
+                { type: "Literature", question: "Which famous novel features the character [X]?", explanation: "General literature trivia." },
+                { type: "Current Affairs", question: "The recent major award in [X] was won by: ?", explanation: "Current affairs knowledge." },
+            ]
+        };
+
+        function randomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+        function generateQuestionPool(subject) {
+            const pool = [];
+            const baseSet = BASE_QUESTIONS[subject];
+            
+            for (let i = 1; i <= QUESTIONS_POOL_SIZE; i++) {
+                const baseQ = baseSet[(i - 1) % baseSet.length];
+                const id = `${subject.substring(0, 1)}${i}`;
+
+                const uniqueVal1 = randomInt(i, i + 100) + i;
+                const uniqueVal2 = randomInt(1, 100) + i;
+                const uniqueVal3 = randomInt(1, 50);
+
+                let questionText = baseQ.question
+                    .replace("[X]", uniqueVal1)
+                    .replace("[Y]", uniqueVal2)
+                    .replace("[Z]", uniqueVal3)
+                    .replace("[W]", randomInt(10, 50));
+                
+                questionText = `(${baseQ.type} ID ${i}): ${questionText}`;
+
+                const correctAnswerIndex = randomInt(0, 3);
+                const options = [];
+                for (let j = 0; j < 4; j++) {
+                    if (j === correctAnswerIndex) {
+                        options.push(`Correct Result for Question ${i}`);
+                    } else {
+                        options.push(`Distractor Option ${j + 1} based on ID ${i}`);
+                    }
+                }
+
+                pool.push({
+                    id: id,
+                    question: questionText,
+                    options: options,
+                    correctAnswer: correctAnswerIndex,
+                    explanation: `Explanation for ${baseQ.type} ${i}: ${baseQ.explanation}`,
+                    subject: subject
+                });
+            }
+            return pool;
+        }
+
+        const MATHS_POOL = generateQuestionPool('Maths');
+        const APTITUDE_POOL = generateQuestionPool('Aptitude');
+        const GENERAL_POOL = generateQuestionPool('General');
+        
+        const FULL_QUESTION_POOL = {
+            Maths: MATHS_POOL,
+            Aptitude: APTITUDE_POOL,
+            General: GENERAL_POOL,
+        };
+
+        // --- EXAM STATE AND CORE LOGIC ---
+        
+        // Load initial state from Local Storage
+        const savedUserInfo = JSON.parse(localStorage.getItem('userInfo')) || {};
+        
+        let state = {
+            stage: 'welcome',
+            userInfo: { 
+                name: savedUserInfo.name || '', 
+                place: savedUserInfo.place || '', 
+                qualification: savedUserInfo.qualification || DEGREE_OPTIONS[0]
+            },
+            timeRemaining: EXAM_DURATION_SEC, // Total time (30 mins)
+            timerInterval: null,
+            timerRunning: false,
+            selectedSubject: 'Maths',
+            questions: {}, // The 20 questions selected for this test
+            currentQIndex: 0,
+            answers: {}, 
+            reviewLater: {},
+        };
+
+        const appContainer = document.getElementById('app-container');
+
+        // --- UTILITY FUNCTIONS ---
+
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+        
+        function selectRandomQuestions(subject) {
+            const pool = FULL_QUESTION_POOL[subject];
+            let indices = Array.from({ length: pool.length }, (_, i) => i);
+            shuffleArray(indices);
+            const selectedQuestions = indices.slice(0, EXAM_QUESTIONS).map(i => pool[i]);
+            return selectedQuestions;
+        }
+
+        function formatTime(seconds) {
+            const minutes = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        }
+        
+        function calculateResults() {
+            let correctCount = 0;
+            let totalAttempted = 0;
+            let totalQuestions = 0;
+            let attemptedQuestions = [];
+
+            Object.keys(state.questions).forEach(subject => {
+                state.questions[subject].forEach(q => {
+                    totalQuestions++;
+                    if (state.answers.hasOwnProperty(q.id)) {
+                        totalAttempted++;
+                        const isCorrect = state.answers[q.id] === q.correctAnswer;
+                        if (isCorrect) {
+                            correctCount++;
+                        }
+                        attemptedQuestions.push({
+                            ...q,
+                            userAnswer: state.answers[q.id],
+                            isCorrect: isCorrect,
+                            subject: subject,
+                        });
+                    } else {
+                        attemptedQuestions.push({
+                            ...q,
+                            userAnswer: null,
+                            isCorrect: false,
+                            subject: subject,
+                        });
+                    }
+                });
+            });
+
+            const totalPossibleScore = totalQuestions;
+            const percentage = totalPossibleScore > 0 ? (correctCount / totalPossibleScore) * 100 : 0;
+            
+            return {
+                correct: correctCount,
+                attempted: totalAttempted,
+                total: totalQuestions,
+                percentage: percentage.toFixed(2),
+                attemptedQuestions: attemptedQuestions,
+            };
+        }
+
+        function getQuestionStatus(question) {
+            const isAnswered = state.answers.hasOwnProperty(question.id);
+            const isMarkedForReview = state.reviewLater[question.id];
+            const currentQuestions = state.questions[state.selectedSubject] || [];
+            const currentQuestion = currentQuestions[state.currentQIndex];
+            const isCurrent = question.id === currentQuestion?.id;
+
+            if (isCurrent) return 'current';
+            if (isAnswered && isMarkedForReview) return 'answered-review';
+            if (isMarkedForReview && !isAnswered) return 'review-only';
+            if (isAnswered) return 'answered';
+            return 'unanswered';
+        }
+
+        /**
+         * Checks how many questions are answered in a specific subject.
+         * @param {string} subject 
+         * @returns {number}
+         */
+        function getSubjectCompletionCount(subject) {
+            if (!state.questions[subject]) return 0;
+            return state.questions[subject].filter(q => state.answers.hasOwnProperty(q.id)).length;
+        }
+
+        // --- STATE MANAGEMENT AND RENDER ---
+
+        function setState(newState) {
+            Object.assign(state, newState);
+            render();
+            
+            applySecurityRestrictions(state.stage === 'exam');
+            applyWindowCloseCheck(state.stage === 'exam');
+        }
+
+        function startTimer() {
+            if (state.timerInterval) clearInterval(state.timerInterval);
+            
+            state.timerInterval = setInterval(() => {
+                if (state.timerRunning && state.timeRemaining > 0) {
+                    setState({ timeRemaining: state.timeRemaining - 1 });
+                } else if (state.timeRemaining === 0) {
+                    clearInterval(state.timerInterval);
+                    handleSubmitExam();
+                }
+            }, 1000);
+        }
+
+        // --- SECURITY AND WINDOW HANDLERS ---
+        
+        let securityListenersAdded = false;
+        
+        function handleKeydown(e) {
+            // Block F12, Ctrl+Shift+I/J, Ctrl+U, Ctrl+C, etc.
+            if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'J')) || (e.ctrlKey && e.key === 'u') || (e.ctrlKey && e.key === 'c')) {
+                e.preventDefault();
+                showCustomMessage("Test Security Alert", "Unauthorized action detected. This environment prohibits debugging tools and copying.");
+            }
+        }
+        
+        function handleContextmenu(e) {
+            e.preventDefault(); // Block right-click
+            showCustomMessage("Test Security Alert", "Right-click and context menus are disabled during the test.");
+        }
+
+        function applySecurityRestrictions(enable) {
+            if (enable && !securityListenersAdded) {
+                document.addEventListener('contextmenu', handleContextmenu);
+                document.addEventListener('keydown', handleKeydown);
+                securityListenersAdded = true;
+            } else if (!enable && securityListenersAdded) {
+                document.removeEventListener('contextmenu', handleContextmenu);
+                document.removeEventListener('keydown', handleKeydown);
+                securityListenersAdded = false;
+            }
+        }
+        
+        function applyWindowCloseCheck(enable) {
+            if (enable) {
+                window.onbeforeunload = (e) => {
+                    // This triggers the standard browser confirmation dialog
+                    e.preventDefault(); 
+                    return "Your test is in progress. Closing this window will terminate the test. Do you wish to continue?";
+                };
+            } else {
+                window.onbeforeunload = null;
+            }
+        }
+        
+        function showCustomMessage(title, message) {
+            const existingMessage = document.getElementById('custom-message-box');
+            if (existingMessage) existingMessage.remove();
+
+            const msgBox = document.createElement('div');
+            msgBox.id = 'custom-message-box';
+            msgBox.className = 'fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 transition-opacity duration-300';
+            msgBox.innerHTML = `
+                <div class="bg-white p-8 rounded-xl shadow-2xl max-w-sm w-full transform scale-100 transition-transform duration-300">
+                    <h3 class="text-xl font-bold mb-4 text-red-600 border-b pb-2">${title}</h3>
+                    <p class="text-gray-700 mb-6">${message}</p>
+                    <button onclick="document.getElementById('custom-message-box').remove()" class="w-full bg-red-600 hover:bg-red-700 text-white font-semibold py-2 rounded-lg transition">
+                        OK
+                    </button>
+                </div>
+            `;
+            document.body.appendChild(msgBox);
+        }
+
+        // --- EVENT HANDLERS ---
+
+        function handleRegisterSubmit(event) {
+            event.preventDefault();
+            const form = event.target;
+            const userInfo = {
+                name: form.name.value,
+                place: form.place.value,
+                qualification: form.qualification.value
+            };
+            
+            // Save to Local Storage
+            localStorage.setItem('userInfo', JSON.stringify(userInfo));
+
+            if (userInfo.name && userInfo.place && userInfo.qualification) {
+                handleStartExam(); 
+            }
+        }
+
+        function handleStartExam() {
+            // Select 20 unique random questions from the 2000 pool for each subject
+            const selectedQuestions = {
+                Maths: selectRandomQuestions('Maths'),
+                Aptitude: selectRandomQuestions('Aptitude'),
+                General: selectRandomQuestions('General'),
+            };
+
+            setState({
+                stage: 'exam',
+                timerRunning: true,
+                questions: selectedQuestions,
+                currentQIndex: 0,
+                timeRemaining: EXAM_DURATION_SEC,
+                answers: {}, 
+                reviewLater: {}
+            });
+            startTimer();
+        }
+        
+        function handleOptionClick(qId, optionIndex) {
+            if (state.stage === 'exam') {
+                // Update answer and trigger re-render for instant feedback
+                setState({
+                    answers: { ...state.answers, [qId]: optionIndex }
+                });
+            }
+        }
+
+        function handleClearResponse(qId) {
+            const newAnswers = { ...state.answers };
+            delete newAnswers[qId];
+            setState({ answers: newAnswers });
+        }
+
+        function handleSaveAndNext(qId) {
+            let nextIndex = state.currentQIndex + 1;
+            
+            // Check if current question is the last in the section (index 19)
+            if (state.currentQIndex === EXAM_QUESTIONS - 1) { 
+                
+                // Check if all current subject questions are answered
+                if (getSubjectCompletionCount(state.selectedSubject) === EXAM_QUESTIONS) {
+                    const currentSubjectIndex = SUBJECTS.indexOf(state.selectedSubject);
+                    const nextSubjectIndex = currentSubjectIndex + 1;
+
+                    if (nextSubjectIndex < SUBJECTS.length) {
+                        // Automatically switch to the next subject
+                        handleSubjectChange(SUBJECTS[nextSubjectIndex]);
+                        return; // Exit after switching
+                    } else {
+                        // Last subject, wrap around to index 0 of the current subject
+                        nextIndex = 0;
+                    }
+                } else {
+                    // Current subject not complete, wrap around to index 0
+                    nextIndex = 0;
+                }
+            }
+            
+            // If not the end of the section, just move to the next question
+            if (nextIndex >= EXAM_QUESTIONS) nextIndex = 0; // Should be handled above, but as a safeguard
+            
+            // Remove review marker if saved
+            if (state.reviewLater[qId]) {
+                const newReview = { ...state.reviewLater };
+                delete newReview[qId];
+                setState({ currentQIndex: nextIndex, reviewLater: newReview });
+            } else {
+                setState({ currentQIndex: nextIndex });
+            }
+        }
+
+        function handleMarkForReview(qId) {
+            setState({
+                reviewLater: { ...state.reviewLater, [qId]: true }
+            });
+            handleSaveAndNext(qId);
+        }
+
+        function handlePrevious() {
+            if (state.currentQIndex > 0) {
+                setState({ currentQIndex: state.currentQIndex - 1 });
+            }
+        }
+
+        function handleSubjectChange(subject) {
+            const currentSubjectIndex = SUBJECTS.indexOf(state.selectedSubject);
+            const targetSubjectIndex = SUBJECTS.indexOf(subject);
+            
+            // Allow switching to the current subject or any previous subject
+            if (targetSubjectIndex <= currentSubjectIndex) {
+                setState({ selectedSubject: subject, currentQIndex: 0 });
+                return;
+            }
+            
+            // Logic for forward switching (Section Locking)
+            // Check all preceding subjects are 100% complete
+            let allPrecedingCompleted = true;
+            for (let i = 0; i < targetSubjectIndex; i++) {
+                if (getSubjectCompletionCount(SUBJECTS[i]) < EXAM_QUESTIONS) {
+                    allPrecedingCompleted = false;
+                    break;
+                }
+            }
+
+            if (allPrecedingCompleted) {
+                setState({ selectedSubject: subject, currentQIndex: 0 });
+            } else {
+                showCustomMessage("Section Locked", `Please complete all questions (${EXAM_QUESTIONS}/${EXAM_QUESTIONS}) in the preceding sections before moving to ${subject}.`);
+            }
+        }
+        
+        function handleSubmitExam() {
+            const totalAnswered = Object.keys(state.answers).length;
+            
+            if (totalAnswered < TOTAL_EXAM_QUESTIONS) {
+                showCustomMessage("Submission Failed", `You must attempt all ${TOTAL_EXAM_QUESTIONS} questions before submitting. You have only answered ${totalAnswered}.`);
+                return;
+            }
+            
+            if (state.timerInterval) clearInterval(state.timerInterval);
+            setState({ timerRunning: false, stage: 'result' });
+        }
+        
+        function handleRetakeExam() {
+            if (state.timerInterval) clearInterval(state.timerInterval);
+            setState({
+                stage: 'welcome',
+                answers: {},
+                reviewLater: {},
+                timeRemaining: EXAM_DURATION_SEC,
+                timerRunning: false,
+                selectedSubject: 'Maths',
+                questions: {},
+                currentQIndex: 0,
+            });
+            initApp();
+        }
+        
+        // --- RENDER STAGES ---
+
+        function renderWelcome() {
+             return `
+                <div class="flex items-center justify-center h-screen bg-gradient-to-br from-red-600 to-yellow-600 stage-transition">
+                    <div class="text-white text-4xl font-extrabold flex flex-col items-center animate-pulse">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-train mb-4"><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M12 20c-3.3 0-6-2-6-6V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8c0 4-2.7 6-6 6z"/><path d="M8 12h8"/><path d="M10 16h4"/></svg>
+                        Welcome to the RRB Exam Simulator
+                        <p class="text-lg mt-2 font-normal">Loading competitive environment...</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderRegister() {
+            return `
+                <div class="flex items-center justify-center h-screen bg-gray-50 p-4 stage-transition">
+                    <form onsubmit="handleRegisterSubmit(event)" class="bg-white p-8 rounded-xl shadow-2xl w-full max-w-lg animate-in fade-in zoom-in duration-500">
+                        <h2 class="text-3xl font-bold mb-6 text-gray-800 border-b pb-2 text-red-600">Candidate Registration (RRB)</h2>
+                        <div class="space-y-4">
+                            <div class="relative">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user absolute left-3 top-1/2 transform -translate-y-1/2 text-red-500"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                                <input
+                                    type="text"
+                                    name="name"
+                                    placeholder="Full Name"
+                                    value="${state.userInfo.name}"
+                                    onchange="setState({ userInfo: {...state.userInfo, name: this.value} })"
+                                    class="w-full p-3 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 transition"
+                                    required
+                                />
+                            </div>
+                            <div class="relative">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-map-pin absolute left-3 top-1/2 transform -translate-y-1/2 text-red-500"><path d="M12 18s-2-8-2-12s8-8 8 0s-2 12-2 12"/><circle cx="12" cy="10" r="3"/></svg>
+                                <input
+                                    type="text"
+                                    name="place"
+                                    placeholder="Place/City"
+                                    value="${state.userInfo.place}"
+                                    onchange="setState({ userInfo: {...state.userInfo, place: this.value} })"
+                                    class="w-full p-3 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 transition"
+                                    required
+                                />
+                            </div>
+                            <div class="relative">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-graduation-cap absolute left-3 top-1/2 transform -translate-y-1/2 text-red-500"><path d="M21.42 10.998c.4.15 1 .71.74 1.28c-.28.61-1.28.37-1.78.37h1.46c-1.4 0-2.5 1-2.5 2.5v2.5c0 1.5 1.1 2.5 2.5 2.5h1.5c.5.01 1.5.25 1.78.86c.26.57-.34 1.13-.74 1.28l-7.42 2.87c-.5.2-1.1.2-1.6 0l-7.42-2.87c-.4-.15-1-.71-.74-1.28c.28-.61 1.28-.37 1.78-.37h1.46c1.4 0 2.5-1 2.5-2.5v-2.5c0-1.5-1.1-2.5-2.5-2.5h-1.5c-.5-.01-1.5-.25-1.78-.86c-.26-.57.34-1.13.74-1.28l7.42-2.87c.5-.2 1.1-.2 1.6 0l7.42 2.87z"/></svg>
+                                <select
+                                    name="qualification"
+                                    value="${state.userInfo.qualification}"
+                                    onchange="setState({ userInfo: {...state.userInfo, qualification: this.value} })"
+                                    class="w-full p-3 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 transition appearance-none"
+                                    required
+                                >
+                                    <option value="" disabled>Select Highest Qualification</option>
+                                    ${DEGREE_OPTIONS.map(d => `<option value="${d}" ${state.userInfo.qualification === d ? 'selected' : ''}>${d}</option>`).join('')}
+                                </select>
+                                <div class="absolute inset-y-0 right-0 flex items-center px-2 pointer-events-none">
+                                    <svg class="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                                </div>
+                            </div>
+                        </div>
+                        <button
+                            type="submit"
+                            class="w-full mt-6 bg-red-600 hover:bg-red-700 text-white font-semibold py-3 rounded-lg shadow-lg transition duration-200 transform hover:scale-[1.01] active:scale-[0.99]"
+                        >
+                            Start Exam (10 mins per section)
+                        </button>
+                    </form>
+                </div>
+            `;
+        }
+
+        function renderExam() {
+            const currentQuestions = state.questions[state.selectedSubject] || [];
+            const currentQuestion = currentQuestions[state.currentQIndex];
+            if (!currentQuestion) return '<div>Error loading questions.</div>';
+
+            const questionCount = state.currentQIndex + 1;
+            const qId = currentQuestion.id;
+            const currentAnswer = state.answers[qId];
+            const isAnswered = currentAnswer !== undefined;
+
+            let questionPalette = '';
+            currentQuestions.forEach((q, index) => {
+                const status = getQuestionStatus(q);
+                let bgColor = 'bg-gray-200';
+                if (status === 'answered') bgColor = 'bg-green-500 text-white';
+                if (status === 'answered-review') bgColor = 'bg-purple-500 text-white';
+                if (status === 'review-only') bgColor = 'bg-yellow-500 text-white';
+                if (status === 'current') bgColor = 'bg-red-600 text-white shadow-lg ring-2 ring-red-400';
+
+                questionPalette += `
+                    <button
+                        onclick="setState({ currentQIndex: ${index} })"
+                        class="w-full h-10 rounded-lg font-semibold transition hover:opacity-80 ${bgColor}"
+                    >
+                        ${index + 1}
+                    </button>
+                `;
+            });
+            
+            // Check if all questions are answered for submission button status
+            const totalAnswered = Object.keys(state.answers).length;
+            const canSubmit = totalAnswered === TOTAL_EXAM_QUESTIONS;
+
+
+            // Instant Feedback Block
+            let feedbackBlock = '';
+            if (isAnswered) {
+                const isCorrect = currentAnswer === currentQuestion.correctAnswer;
+                const correctOptionText = currentQuestion.options[currentQuestion.correctAnswer];
+                
+                feedbackBlock = `
+                    <div class="mt-8 p-6 rounded-xl shadow-inner border-2 ${isCorrect ? 'border-green-500 bg-green-50' : 'border-red-500 bg-red-50'} animate-in fade-in slide-in-from-bottom-2 duration-300">
+                        <p class="text-xl font-bold mb-3 flex items-center ${isCorrect ? 'text-green-700' : 'text-red-700'}">
+                            ${isCorrect ? 
+                                '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check-circle mr-2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3 7-7"/></svg> Correct Answer! You selected the right option.' : 
+                                '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x-circle mr-2"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg> Incorrect. You selected the wrong option.'}
+                        </p>
+                        <p class="text-lg font-semibold text-gray-800 mb-2">The Correct Option is:</p>
+                        <div class="p-3 rounded-lg text-lg correct-answer-bg flex items-center font-medium mb-4">
+                            ${String.fromCharCode(65 + currentQuestion.correctAnswer)}. ${correctOptionText}
+                        </div>
+                        
+                        <p class="text-lg font-semibold text-red-700 mb-2 border-t pt-3 mt-3">Detailed Explanation:</p>
+                        <p class="text-gray-700">${currentQuestion.explanation}</p>
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="min-h-screen bg-gray-100 flex flex-col font-sans stage-transition">
+                    <!-- Header -->
+                    <header class="bg-white shadow-md p-4 sticky top-0 z-10">
+                        <div class="max-w-7xl mx-auto w-full flex justify-between items-center flex-wrap gap-2">
+                            <div class="text-xl font-extrabold text-red-600 flex items-center">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-train mr-2"><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M12 20c-3.3 0-6-2-6-6V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8c0 4-2.7 6-6 6z"/><path d="M8 12h8"/><path d="M10 16h4"/></svg>
+                                RRB Exam Simulator
+                            </div>
+                            <div class="flex items-center text-gray-700 bg-gray-200 p-2 rounded-lg font-semibold min-w-[120px] justify-center shadow-inner">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock mr-2 text-red-500"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                <span class="${state.timeRemaining <= 120 ? 'text-red-600 animate-pulse' : 'text-gray-800'}">
+                                    ${formatTime(state.timeRemaining)}
+                                </span>
+                            </div>
+                        </div>
+                    </header>
+
+                    <!-- Main Exam Body -->
+                    <div class="max-w-7xl mx-auto w-full flex flex-col lg:flex-row p-0 sm:p-4 gap-4 flex-grow">
+                        <!-- Left Panel: Questions, Options, and Navigation (3/4 width on desktop) -->
+                        <div class="lg:w-3/4 flex flex-col space-y-4">
+
+                            <!-- Subject Tabs (Section Locking) -->
+                            <div class="flex bg-white p-2 rounded-xl shadow-lg border border-gray-200 overflow-x-auto">
+                                ${SUBJECTS.map((subject, index) => {
+                                    const isCurrent = state.selectedSubject === subject;
+                                    const completionCount = getSubjectCompletionCount(subject);
+                                    const isCompleted = completionCount === EXAM_QUESTIONS;
+                                    const isLocked = index > 0 && getSubjectCompletionCount(SUBJECTS[index - 1]) < EXAM_QUESTIONS;
+                                    
+                                    let tabClasses = 'text-gray-700 hover:bg-red-50 hover:text-red-600';
+                                    if (isCurrent) tabClasses = 'bg-red-600 text-white shadow-md transform scale-[1.02]';
+                                    if (isLocked) tabClasses = 'bg-gray-100 text-gray-400 cursor-not-allowed';
+
+                                    return `
+                                        <button
+                                            onclick="handleSubjectChange('${subject}')"
+                                            ${isLocked ? 'disabled' : ''}
+                                            class="px-4 py-2 text-sm font-semibold rounded-lg transition-all duration-200 min-w-[120px] subject-tab ${tabClasses}"
+                                        >
+                                            ${subject} ${isCompleted ? '✓' : `(${completionCount}/${EXAM_QUESTIONS})`}
+                                        </button>
+                                    `;
+                                }).join('')}
+                            </div>
+
+                            <!-- Question Card -->
+                            <div class="bg-white p-6 rounded-xl shadow-2xl border border-gray-200 flex-grow animate-in fade-in slide-in-from-bottom-2 duration-300">
+                                <div class="mb-4 pb-4 border-b border-red-100">
+                                    <h3 class="text-lg font-bold text-gray-700 flex justify-between items-center">
+                                        <span class="text-red-600">Q. ${questionCount} of ${EXAM_QUESTIONS}</span>
+                                        <span class="text-sm font-normal text-gray-500">${state.selectedSubject} | 10 Min Section Time</span>
+                                    </h3>
+                                </div>
+                                
+                                <div class="text-xl font-medium mb-6 text-gray-900">
+                                    ${currentQuestion.question}
+                                </div>
+
+                                <!-- Options -->
+                                <div class="space-y-3">
+                                    ${currentQuestion.options.map((option, index) => {
+                                        let optionClasses = '';
+                                        const disabledAttr = isAnswered ? 'disabled' : '';
+
+                                        if (isAnswered) {
+                                            if (index === currentQuestion.correctAnswer) {
+                                                optionClasses = 'correct-answer-bg border-green-700 text-green-900 shadow-inner ring-2 ring-green-400';
+                                            } else if (index === currentAnswer) {
+                                                optionClasses = 'wrong-answer-bg border-red-700 text-red-900 shadow-inner ring-2 ring-red-400';
+                                            } else {
+                                                optionClasses = 'bg-gray-50 border-gray-200 text-gray-700';
+                                            }
+                                        } else {
+                                            optionClasses = 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100 hover:border-red-300';
+                                        }
+
+                                        return `
+                                            <button
+                                                onclick="handleOptionClick('${qId}', ${index})"
+                                                ${disabledAttr}
+                                                class="w-full text-left p-4 border-2 rounded-xl transition-all duration-150 flex items-center option-button disabled:cursor-default ${optionClasses}"
+                                            >
+                                                <span class="font-bold text-lg w-6 shrink-0">${String.fromCharCode(65 + index)}.</span>
+                                                <span class="ml-3">${option}</span>
+                                            </button>
+                                        `;
+                                    }).join('')}
+                                </div>
+                                
+                                ${feedbackBlock}
+                            </div>
+
+                            <!-- Navigation Buttons -->
+                            <div class="bg-white p-4 rounded-xl shadow-lg flex justify-between gap-3 flex-wrap">
+                                <button
+                                    onclick="handlePrevious()"
+                                    ${state.currentQIndex === 0 ? 'disabled' : ''}
+                                    class="flex items-center px-4 py-2 bg-gray-500 hover:bg-gray-600 text-white font-semibold rounded-lg transition disabled:bg-gray-300 disabled:cursor-not-allowed transform hover:scale-[1.01] active:scale-[0.99] min-w-[120px]"
+                                >
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left mr-1"><path d="m12 19l-7-7 7-7"/><path d="M19 12H5"/></svg> Previous
+                                </button>
+                                
+                                <div class="flex space-x-3 flex-grow justify-center">
+                                    <button
+                                        onclick="handleClearResponse('${qId}')"
+                                        class="flex items-center px-4 py-2 bg-yellow-500 hover:bg-yellow-600 text-white font-semibold rounded-lg transition transform hover:scale-[1.01] active:scale-[0.99] min-w-[120px]"
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw mr-1"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-4.7 1.28L2 10"/><path d="M3.5 12h-2c0-2.8 1.2-5.4 3-7.2l2.1 2.1"/><path d="M21.5 12h2c0 2.8-1.2 5.4-3 7.2l-2.1-2.1"/></svg> Clear
+                                    </button>
+                                    <button
+                                        onclick="handleMarkForReview('${qId}')"
+                                        class="flex items-center px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-lg transition transform hover:scale-[1.01] active:scale-[0.99] min-w-[120px]"
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-checks mr-1"><path d="m3 12 5-5 5 5"/><path d="m3 20 5-5 5 5"/><path d="M16 12h4"/><path d="M16 20h4"/></svg> Review Later
+                                    </button>
+                                    <button
+                                        onclick="handleSaveAndNext('${qId}')"
+                                        class="flex items-center px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg transition transform hover:scale-[1.01] active:scale-[0.99] min-w-[120px]"
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-save mr-1"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save & Next
+                                    </button>
+                                </div>
+
+                                <button
+                                    onclick="handleSubmitExam()"
+                                    ${canSubmit ? '' : 'disabled'}
+                                    class="flex items-center px-4 py-2 bg-green-600 text-white font-semibold rounded-lg transition min-w-[120px] transform hover:scale-[1.01] active:scale-[0.99] ${canSubmit ? 'hover:bg-green-700' : 'opacity-50 cursor-not-allowed'}"
+                                >
+                                    Submit Exam ${canSubmit ? '' : `(${TOTAL_EXAM_QUESTIONS - totalAnswered} left)`}
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Right Panel: Summary (1/4 width on desktop) -->
+                        <div class="lg:w-1/4 flex flex-col space-y-4">
+                            <div class="bg-white p-4 rounded-xl shadow-lg border border-gray-200 sticky top-4 sm:top-24">
+                                <h4 class="text-xl font-bold mb-3 text-gray-800 border-b pb-2">Question Palette</h4>
+                                <div class="grid grid-cols-5 md:grid-cols-4 lg:grid-cols-5 gap-2">
+                                    ${questionPalette}
+                                </div>
+                                <div class="mt-4 pt-4 border-t space-y-2 text-sm text-gray-600">
+                                    <p class="flex items-center"><span class="w-4 h-4 bg-red-600 rounded-full mr-2"></span> Current Question</p>
+                                    <p class="flex items-center"><span class="w-4 h-4 bg-green-500 rounded-full mr-2"></span> Answered</p>
+                                    <p class="flex items-center"><span class="w-4 h-4 bg-purple-500 rounded-full mr-2"></span> Answered & Reviewed</p>
+                                    <p class="flex items-center"><span class="w-4 h-4 bg-yellow-500 rounded-full mr-2"></span> Reviewed (Not Answered)</p>
+                                    <p class="flex items-center"><span class="w-4 h-4 bg-gray-200 rounded-full mr-2 border border-gray-400"></span> Unanswered</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+        
+        function renderResult() {
+            const results = calculateResults();
+            const resultColor = results.percentage >= 50 ? 'text-green-600' : 'text-red-600';
+            const groupedResults = results.attemptedQuestions.reduce((acc, q) => {
+                if (!acc[q.subject]) {
+                    acc[q.subject] = [];
+                }
+                acc[q.subject].push(q);
+                return acc;
+            }, {});
+            
+            const resultSubject = state.selectedSubject;
+            const currentSubjectResults = groupedResults[resultSubject] || [];
+
+            return `
+                <div class="min-h-screen bg-gray-100 p-4 sm:p-8 font-sans stage-transition">
+                    <div class="max-w-7xl mx-auto">
+                        <h1 class="text-4xl font-extrabold text-gray-800 mb-6 border-b pb-3 flex items-center text-red-700 animate-in fade-in duration-500">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check-circle mr-3"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3 7-7"/></svg>
+                            RRB Exam Results & Analysis
+                        </h1>
+
+                        <!-- Summary Panel -->
+                        <div class="bg-white p-6 rounded-xl shadow-2xl mb-8 flex justify-around flex-wrap gap-4 animate-in slide-in-from-top-4 duration-500">
+                            <div class="text-center">
+                                <p class="text-lg font-medium text-gray-500">Total Questions</p>
+                                <p class="text-4xl font-bold text-gray-900">${results.total}</p>
+                            </div>
+                            <div class="text-center">
+                                <p class="text-lg font-medium text-gray-500">Attempted</p>
+                                <p class="text-4xl font-bold text-red-600">${results.attempted}</p>
+                            </div>
+                            <div class="text-center">
+                                <p class="text-lg font-medium text-gray-500">Correct Answers</p>
+                                <p class="text-4xl font-bold text-green-600">${results.correct}</p>
+                            </div>
+                            <div class="text-center">
+                                <p class="text-lg font-medium text-gray-500">Final Percentage</p>
+                                <p class="text-5xl font-extrabold ${resultColor}">${results.percentage}%</p>
+                            </div>
+                        </div>
+                        
+                        <div class="flex justify-end mb-6">
+                            <button
+                                onclick="handleRetakeExam()"
+                                class="flex items-center px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg shadow-lg transition transform hover:scale-[1.01] active:scale-[0.99]"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw mr-2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-4.7 1.28L2 10"/><path d="M3.5 12h-2c0-2.8 1.2-5.4 3-7.2l2.1 2.1"/><path d="M21.5 12h2c0 2.8-1.2 5.4-3 7.2l-2.1-2.1"/></svg> Retake Exam
+                            </button>
+                        </div>
+
+                        <!-- Detailed Analysis Tabs -->
+                        <div class="flex bg-white p-2 rounded-xl shadow-lg border border-gray-200 mb-6 overflow-x-auto">
+                            ${Object.keys(groupedResults).map(subject => `
+                                <button
+                                    onclick="setState({ selectedSubject: '${subject}' })"
+                                    class="px-4 py-2 text-sm font-semibold rounded-lg transition-all duration-200 min-w-[120px] ${
+                                        state.selectedSubject === subject
+                                        ? 'bg-red-600 text-white shadow-md transform scale-[1.02]'
+                                        : 'text-gray-700 hover:bg-red-50 hover:text-red-600'
+                                    }"
+                                >
+                                    ${subject} (${groupedResults[subject].filter(q => q.isCorrect).length}/${groupedResults[subject].length})
+                                </button>
+                            `).join('')}
+                        </div>
+
+                        <!-- Question-wise Breakdown -->
+                        <h2 class="text-2xl font-bold text-gray-800 mb-4">${resultSubject} Analysis</h2>
+                        <div class="space-y-6">
+                            ${currentSubjectResults.map((q, index) => {
+                                const borderColor = q.isCorrect ? '#10B981' : (q.userAnswer === null ? '#9CA3AF' : '#EF4444');
+                                const statusBg = q.isCorrect ? 'bg-green-100 text-green-700' : (q.userAnswer === null ? 'bg-gray-100 text-gray-500' : 'bg-red-100 text-red-700');
+                                const statusIcon = q.isCorrect ? '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check-circle mr-1"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3 7-7"/></svg>' : (q.userAnswer === null ? '' : '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x-circle mr-1"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>');
+                                const statusText = q.isCorrect ? 'Correct' : (q.userAnswer === null ? 'Skipped' : 'Incorrect');
+
+                                return `
+                                    <div class="bg-white p-6 rounded-xl shadow-lg border-l-4 border-gray-200 transition-all duration-300 hover:shadow-xl"
+                                        style="border-color: ${borderColor};">
+                                        
+                                        <div class="flex justify-between items-start mb-4 pb-4 border-b border-gray-100">
+                                            <h3 class="text-xl font-semibold text-gray-700">Q. ${index + 1} - ${q.question}</h3>
+                                            <div class="flex items-center text-lg font-bold p-2 rounded-full ${statusBg}">
+                                                ${statusIcon} ${statusText}
+                                            </div>
+                                        </div>
+
+                                        <!-- Answer Status -->
+                                        <div class="space-y-2 text-gray-700 mb-4">
+                                            <p class="text-sm font-semibold text-gray-500">Options:</p>
+                                            ${q.options.map((option, optIndex) => `
+                                                <div class="p-2 rounded-lg text-sm border ${
+                                                    optIndex === q.correctAnswer ? 'bg-green-50 font-bold border-green-300' :
+                                                    (optIndex === q.userAnswer && !q.isCorrect) ? 'bg-red-50 font-bold border-red-300' : 'bg-white border-gray-100'
+                                                }">
+                                                    <span class="font-bold w-4 inline-block">${String.fromCharCode(65 + optIndex)}.</span> ${option}
+                                                    ${optIndex === q.correctAnswer ? '<span class="ml-2 text-green-600 font-bold">(Correct Answer)</span>' : ''}
+                                                    ${optIndex === q.userAnswer && q.userAnswer !== q.correctAnswer ? '<span class="ml-2 text-red-600 font-bold">(Your Answer)</span>' : ''}
+                                                </div>
+                                            `).join('')}
+                                        </div>
+
+                                        <!-- Explanation -->
+                                        <div class="mt-4 pt-4 border-t border-red-200 bg-red-50 p-4 rounded-lg animate-in fade-in duration-500">
+                                            <p class="font-bold text-red-700 flex items-center mb-1">
+                                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-book-open mr-2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg> 
+                                                Detailed Explanation:
+                                            </p>
+                                            <p class="text-gray-700">${q.explanation}</p>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+
+        function render() {
+            appContainer.innerHTML = '';
+            let htmlContent = '';
+
+            switch (state.stage) {
+                case 'welcome':
+                    htmlContent = renderWelcome();
+                    break;
+                case 'register':
+                    htmlContent = renderRegister();
+                    break;
+                case 'exam':
+                    htmlContent = renderExam();
+                    break;
+                case 'result':
+                    htmlContent = renderResult();
+                    break;
+            }
+
+            appContainer.innerHTML = htmlContent;
+            lucide.createIcons();
+        }
+
+        // --- INITIALIZATION ---
+        function initApp() {
+            // Start the application lifecycle
+            if (state.stage === 'welcome') {
+                setTimeout(() => {
+                    // If info is saved, go straight to test start
+                    if (state.userInfo.name && state.userInfo.place && state.userInfo.qualification) {
+                         handleStartExam(); 
+                    } else {
+                        setState({ stage: 'register' });
+                    }
+                }, 3000);
+            }
+            render();
+        }
+
+        // Start the application
+        window.onload = initApp;
+
+    </script>
+</body>
+</html>
